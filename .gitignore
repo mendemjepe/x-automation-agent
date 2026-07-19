@@ -1,0 +1,24 @@
+# Cookies — never commit these
+cookies/
+x_cookies.json
+
+# Config with secrets
+.env
+config.json
+
+# Runtime / logs
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+*.log
+/tmp/
+
+# Playwright browsers (large)
+.cache/
+
+# OS
+.DS_Store
+Thumbs.db
+scripts/natsuki_env.sh

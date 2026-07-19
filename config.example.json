@@ -1,0 +1,18 @@
+{
+  "_comment": "Copy this file to config.json and fill in your values. Every key can also be set via an environment variable (see .env.example) — env vars win over this file. Do NOT put secrets (tokens/passwords) here; use file paths or env vars.",
+
+  "handle": "yourhandle",
+
+  "cookie_file": "./cookies/x_cookies.json",
+  "cookie_persistent": "./cookies/x_cookies.json",
+
+  "llm_base_url": "http://127.0.0.1:20128/v1",
+  "llm_key_file": "",
+  "llm_chain": ["gpt-4o-mini", "gpt-4o"],
+
+  "tg_bot_token": "",
+  "tg_chat_id": "",
+
+  "proxy_url": "",
+  "headless": true
+}
