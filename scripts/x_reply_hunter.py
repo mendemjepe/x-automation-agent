@@ -24,7 +24,7 @@ set_default_browser_type("chromium")  # Chrome for better non-Latin (Japanese/Ch
 STATE_FILE = "/tmp/x_reply_hunter_state.json"
 MAX_QUOTES_PER_RUN = 0      # DISABLED - Quote only for timeline_draft
 MAX_REPLIES_PER_RUN = 2     # Reply only from timeline
-MIN_VIEWS_THRESHOLD = 0   # disabled — reply to any tweet found
+MIN_VIEWS_THRESHOLD = 30000  # min 30K views — only reply to viral tweets
 
 # LLM model chain (configure via LLM_CHAIN / config.json)
 LLM_MODEL = (cfg.llm_chain[0] if cfg.llm_chain else "gpt-4o-mini")
@@ -110,7 +110,7 @@ def generate_reply_reply(text, lang):
     """Generate contextual reply via LLM (9router/Claude), fallback to template."""
     text_preview = text[:200].replace('\n', ' ').strip()
     lang_sys = {
-        'en': "You're a real person replying on X — not a bot, not a brand. Output ONLY the reply. 1-2 short natural sentences (max 200 chars). Say something real: react with a clear opinion, add a reason, push back, or ask a genuine question that invites a reply. Sound like normal conversation — 'Exactly.', 'Fair point.', 'Makes sense.', 'That's wild.', 'Didn't expect that.', 'Couldn't agree more.' are fine when they fit. Match the tweet's topic register (AI/tech reply differs from sports/entertainment). NEVER just praise ('Nice', 'Great', 'Very useful and informative') — that reads as AI. Avoid stiff formal phrasing and forced slang; plain natural English beats fake idioms. No filler ('the story here', 'people don't realize', 'the framing matters'), no hype words, no hashtags. Be fresh every time.",
+        'en': "You're a real person replying on X — not a bot, not a brand. Output ONLY the reply. 1-2 short natural sentences (max 200 chars). Say something real: react with a clear opinion, add a reason, push back, or ask a genuine question that invites a reply. Sound like normal conversation — 'Exactly.', 'Fair point.', 'Makes sense.', 'That's wild.', 'Didn't expect that.', 'Couldn't agree more.' are fine when they fit. Match the tweet's topic register (AI/tech reply differs from sports/entertainment). NEVER just praise ('Nice', 'Great', 'Very useful and informative') — that reads as AI. Avoid stiff formal phrasing and forced slang; plain natural English beats fake idioms. No filler ('the story here', 'people don't realize', 'the framing matters'), no hype words, no hashtags. NEVER use em dash (—) or en dash (–), use comma or period instead. Be fresh every time.",
         'id': "Kamu orang beneran yang bales di X — bukan bot. Keluarkan HANYA teks balasannya. 1 kalimat pendek natural (maks 120 karakter). Nyatakan pendapat jelas, kasih alasan, atau tanya balik yang mancing diskusi — jangan cuma muji. Terdengar seperti obrolan biasa, bukan formal kaku. Sesuaikan dengan topik tweet-nya. Tanpa hype kosong, tanpa hashtag.",
         'ja': "あなたはXで返信する実在の人物（ボットではない）。返信テキストのみ出力。2〜4文（最大280文字）で、単なる反応ではなく、何か新しい視点や洞察を加える。明確な意見＋理由、具体例、または鮮やかな問い。例：「確かにそう。でも別の見方もある—〇〇という側面を見落とすと、全体像が変わる」「それは意外。実際〇〇のケースでは逆の結果が出ている」「数字だけ見るとそうだが、文脈が違う。〇〇という条件では結論が変わる」。共感だけ、称賛だけは禁止。論理的で鋭く、でも自然な会話のトーン。ハッシュタグ禁止。ツイートの話題に合わせる。",
         'ko': "당신은 X에서 답하는 실제 사람(봇 아님). 답변 텍스트만 출력. 자연스럽고 짧은 한 문장(120자 이내). 명확한 의견·이유·또는 답을 유도하는 진짜 질문을 말할 것. 평범한 대화처럼 들릴 것('맞아', '일리 있네', '그건 의외네' 등 맥락에 맞으면 OK). 공허한 칭찬('좋아요', '유익해요')은 금지=봇처럼 보임. 딱딱한 격식체와 억지 슬랭 모두 피할 것. 트윗 주제에 맞출 것. 해시태그 금지.",
@@ -180,6 +180,8 @@ def _clean_llm_reply(content):
     reply = candidates[0]
     reply = reply.strip('"').strip("'").strip('*').lstrip('-').lstrip('•').strip()
     reply = _re.sub(r'^\*+|\*+$', '', reply).strip()
+    # Remove em dash and en dash
+    reply = reply.replace('—', ',').replace('–', ',').strip()
     # Reject meta/refusal commentary — model talking ABOUT replying instead of replying
     meta_signals = [
         "i'd skip", "i would skip", "fact-check", "fact check", "i can't", "i cannot",
@@ -521,11 +523,23 @@ def run():
     # Close search browser BEFORE posting - two concurrent Playwright instances = EPIPE on t3.micro
     close_search_browser()
 
-    # RANDOM: pick any candidate from timeline/search, not just highest exposure.
-    random.shuffle(all_tweets)
+    # VIRAL PRIORITY: filter by MIN_VIEWS_THRESHOLD, then pick from top viewed.
+    # Small-view tweets = wasted replies (no impressions). Prefer big audiences.
+    qualified = [t for t in all_tweets if t[0].get('views', 0) >= MIN_VIEWS_THRESHOLD]
+    if qualified:
+        # Sort desc by views, randomize among top 5 to avoid predictable pattern
+        qualified.sort(key=lambda t: t[0].get('views', 0), reverse=True)
+        top_pool = qualified[:5]
+        random.shuffle(top_pool)
+        all_tweets = top_pool + [t for t in qualified if t not in top_pool]
+        log(f"🔥 {len(qualified)} tweets pass {MIN_VIEWS_THRESHOLD} views threshold")
+    else:
+        # No tweet passes threshold — SKIP this run entirely (no wasted replies)
+        log(f"⏭️ No tweet ≥{MIN_VIEWS_THRESHOLD} views — skipping run, no wasted reply")
+        all_tweets = []
     if all_tweets:
         _t = all_tweets[0][0]
-        log(f"🎲 Random pick (👁{_t.get('views',0)} ♥{_t.get('likes',0)} 🔁{_t.get('reposts',0)})")
+        log(f"🎯 Pick (👁{_t.get('views',0)} ♥{_t.get('likes',0)} 🔁{_t.get('reposts',0)})")
 
     # Engagement phase - REPLY ONLY MODE (no quotes)
     posted_links = []  # (action, target_url, our_url)

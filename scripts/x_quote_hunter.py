@@ -650,11 +650,15 @@ def main():
                 log(f"  ⏭️ Skipped Indonesian: {text[:50]}...")
                 continue
 
-        # JP-ONLY: skip non-Japanese tweets (timeline mix will have EN/other)
+        # JP+EN dual targeting: accept ja & en, skip other languages
         lang = detect_language(text)
-        if lang != 'ja':
+        # Also accept if text has meaningful CJK/kana chars even if detector returns 'en'
+        jp_chars = len(re.findall(r'[\u3040-\u309f\u30a0-\u30ff\u4e00-\u9fff\u3400-\u4dbf]', text))
+        if jp_chars >= 5:
+                lang = 'ja'
+        if lang not in ('ja', 'en'):
                 skipped_count += 1
-                log(f"  ⏭️ Skipped non-JP (lang={lang}): {text[:50]}...")
+                log(f"  ⏭️ Skipped non-JP/EN (lang={lang}, jp_chars={jp_chars}): {text[:50]}...")
                 continue
 
         # View threshold check
